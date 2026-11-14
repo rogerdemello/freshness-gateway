@@ -1,0 +1,9 @@
+# docker compose up --build    (needs a .env file with TAVILY_API_KEY and OPENAI_API_KEY)
+services:
+  freshness-gateway:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    env_file: .env
+    ports:
+      - "8080:8080"

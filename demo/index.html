@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freshness Gateway Demo</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5b6573; --line: #dfe3e8;
+    --ok: #17743a; --ok-bg: #e4f5ea; --bad: #b3261e; --bad-bg: #fde8e6; --warn: #8a5a00; --warn-bg: #fff3d6;
+    --accent: #2457d6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151a; --card: #1a1f26; --text: #e8ebef; --muted: #98a2b0; --line: #2b323c;
+      --ok: #6fd391; --ok-bg: #12301f; --bad: #ff8a80; --bad-bg: #3a1815; --warn: #f0c66b; --warn-bg: #352a0c;
+      --accent: #7ea2ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  input, button { font: inherit; border-radius: 8px; border: 1px solid var(--line); padding: 9px 12px; background: var(--card); color: var(--text); }
+  input { flex: 1 1 260px; min-width: 0; }
+  button { cursor: pointer; background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.secondary { background: var(--card); color: var(--text); border-color: var(--line); }
+  button:disabled { opacity: .6; cursor: wait; }
+  .badge { display: inline-block; font-size: .78rem; padding: 2px 8px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); margin-left: 8px; vertical-align: middle; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .card h2 { font-size: .9rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+  .answer { font-size: 1.05rem; }
+  mark { border-radius: 4px; padding: 1px 3px; }
+  mark.stale { background: var(--bad-bg); color: var(--bad); text-decoration: line-through; text-decoration-thickness: 1px; }
+  mark.current { background: var(--ok-bg); color: var(--ok); }
+  mark.unverifiable { background: var(--warn-bg); color: var(--warn); }
+  .score { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+  .score b { font-size: 2rem; }
+  .meter { height: 8px; background: var(--line); border-radius: 6px; overflow: hidden; margin: 6px 0 12px; }
+  .meter i { display: block; height: 100%; }
+  .claim { border-top: 1px solid var(--line); padding: 10px 0; }
+  .claim:first-of-type { border-top: 0; }
+  .tag { font-size: .75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; margin-right: 6px; }
+  .tag.stale { background: var(--bad-bg); color: var(--bad); }
+  .tag.current { background: var(--ok-bg); color: var(--ok); }
+  .tag.unverifiable { background: var(--warn-bg); color: var(--warn); }
+  .fix { color: var(--ok); font-weight: 600; }
+  .why, .src { color: var(--muted); font-size: .88rem; margin-top: 2px; }
+  .src a { color: var(--accent); }
+  .err { color: var(--bad); }
+  .note { color: var(--muted); font-size: .85rem; margin-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Freshness Gateway <span class="badge" id="mode">Recorded sample</span></h1>
+  <p class="sub">Same model answer, with and without the Bifrost freshness plugin. Outdated claims are struck through and corrected from live web sources (Tavily).</p>
+
+  <div class="bar">
+    <input id="q" value="What does the Pro plan cost and which API version is current?" aria-label="Question">
+    <input id="url" value="http://localhost:8080" aria-label="Gateway URL" style="flex: 0 1 220px">
+    <button id="ask">Ask live</button>
+    <button id="sample" class="secondary">Load sample</button>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Raw model answer</h2>
+      <div class="answer" id="raw"></div>
+    </section>
+    <section class="card">
+      <h2>After Freshness Gateway</h2>
+      <div class="answer" id="checked"></div>
+      <div id="report" style="margin-top:14px"></div>
+    </section>
+  </div>
+
+  <p class="note" id="note"></p>
+</main>
+
+<script>
+// Recorded from a local end-to-end run (real Bifrost gateway + plugin, fake model and fake Tavily).
+// It is sample data, not a live result; "Ask live" needs the gateway running with real keys.
+const SAMPLE = {
+  choices: [{ message: { role: "assistant", content: "The Pro plan costs $20 per month and the API is on version 3. Paris is the capital of France." } }],
+  freshness: {
+    version: "0.1", summary: "2 of 2 claims look outdated", overall_score: 0.15, claims_checked: 2, stale_claims: 2, latency_ms: 9,
+    claims: [
+      { claim: "The Pro plan costs $20 per month", category: "pricing", verdict: "stale", freshness_score: 0.15, suggested_correction: "$25",
+        reason: "current web summary gives $25, not $20",
+        sources: [{ title: "Pricing", url: "https://example.test/pricing" }, { title: "Blog: price update", url: "https://example.test/blog/pricing" }] },
+      { claim: "the API is on version 3", category: "version", verdict: "stale", freshness_score: 0.15, suggested_correction: "v4.2",
+        reason: "current web summary gives v4.2, not 3",
+        sources: [{ title: "API changelog", url: "https://docs.example.test/changelog" }] }
+    ]
+  }
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function highlight(answer, claims) {
+  // wrap each verified claim (a verbatim piece of the answer) in a coloured mark
+  let html = esc(answer);
+  const seen = new Set();
+  for (const c of claims || []) {
+    const t = esc(c.claim);
+    if (seen.has(t) || !html.includes(t)) continue;
+    seen.add(t);
+    const fix = c.verdict === "stale" && c.suggested_correction ? ` <span class="fix">&rarr; ${esc(c.suggested_correction)}</span>` : "";
+    html = html.replace(t, `<mark class="${esc(c.verdict)}">${t}</mark>${fix}`);
+  }
+  return html;
+}
+
+function scoreColor(s) { return s >= 0.75 ? "var(--ok)" : s >= 0.4 ? "var(--warn)" : "var(--bad)"; }
+
+function render(data) {
+  const answer = data.choices[0].message.content;
+  const f = data.freshness;
+  $("raw").textContent = answer;
+  if (!f) {
+    $("checked").textContent = answer;
+    $("report").innerHTML = '<p class="why">No freshness report in this response (plugin disabled, streaming, or non-chat body).</p>';
+    return;
+  }
+  $("checked").innerHTML = highlight(answer, f.claims);
+  let h = `<div class="score"><b style="color:${scoreColor(f.overall_score)}">${f.overall_score.toFixed(2)}</b><span>${esc(f.summary)} &middot; ${f.latency_ms} ms</span></div>`;
+  h += `<div class="meter"><i style="width:${Math.round(f.overall_score * 100)}%;background:${scoreColor(f.overall_score)}"></i></div>`;
+  for (const c of f.claims || []) {
+    h += `<div class="claim"><span class="tag ${esc(c.verdict)}">${esc(c.verdict)}</span><span class="why">${esc(c.category)} &middot; score ${c.freshness_score.toFixed(2)}</span><div>${esc(c.claim)}</div>`;
+    if (c.suggested_correction) h += `<div>Now: <span class="fix">${esc(c.suggested_correction)}</span></div>`;
+    if (c.reason) h += `<div class="why">${esc(c.reason)}</div>`;
+    for (const s of (c.sources || []).slice(0, 2)) {
+      let host = s.url; try { host = new URL(s.url).hostname + new URL(s.url).pathname; } catch (_) {}
+      h += `<div class="src"><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || host)}</a></div>`;
+    }
+    h += "</div>";
+  }
+  $("report").innerHTML = h;
+}
+
+function setMode(live) {
+  $("mode").textContent = live ? "Live" : "Recorded sample";
+  $("note").textContent = live
+    ? "Live response from your gateway."
+    : "Sample data recorded from a local test run (real Bifrost + plugin, fake model and fake search). Use \"Ask live\" with the gateway running and keys set for real results.";
+}
+
+$("sample").onclick = () => { render(SAMPLE); setMode(false); };
+$("ask").onclick = async () => {
+  const btn = $("ask"); btn.disabled = true; btn.textContent = "Checking...";
+  try {
+    const r = await fetch($("url").value.replace(/\/$/, "") + "/v1/chat/completions", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "openai/gpt-4o-mini", messages: [{ role: "user", content: $("q").value }] })
+    });
+    const data = await r.json();
+    if (!data.choices) throw new Error(JSON.stringify(data.error || data).slice(0, 300));
+    render(data); setMode(true);
+  } catch (e) {
+    $("note").innerHTML = '<span class="err">Live request failed: ' + esc(e.message) + ". Is the gateway running at that URL (and CORS allowed for this page)? Showing the sample instead.</span>";
+    render(SAMPLE);
+  } finally { btn.disabled = false; btn.textContent = "Ask live"; }
+};
+
+render(SAMPLE); setMode(false);
+</script>
+</body>
+</html>

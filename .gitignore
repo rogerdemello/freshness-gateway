@@ -1,0 +1,8 @@
+# secrets
+.env
+build/.env
+# upstream source and build output (the Dockerfile fetches the pinned Bifrost commit)
+bifrost-src/
+build/
+# scraped copy of the third-party hackathon page (not our work)
+global-ai-hackathon-info.md
