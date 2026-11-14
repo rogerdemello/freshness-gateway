@@ -112,4 +112,4 @@ Note for judges on "works with a standard Bifrost installation": plugins require
 Bifrost, Tavily, LLM provider(s) via Bifrost. AI usage is described in the deck and `docs/DESIGN.md`.
 
 ## License
-TODO
+MIT, see [LICENSE](LICENSE). The plugin builds against [Bifrost](https://github.com/maximhq/bifrost) (Apache-2.0), which the Dockerfile fetches at a pinned commit; Bifrost source is not included in this repository.
